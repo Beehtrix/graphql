@@ -169,8 +169,7 @@ already waiting, are discarded.
 |-------|--------|
 | Syntax, validation or variable error | One result with the error; the stream ends. |
 | `Subscribe` returns an error, or `nil, nil` | One result with the error, without location or path ([#149](https://github.com/gql-go/graphql/issues/149)); the stream ends. |
-| `Subscribe` panics with an `error` | One result with the error; the stream ends. |
-| `Subscribe` panics with any other value | The stream ends without a result ([#148](https://github.com/gql-go/graphql/issues/148)). |
+| `Subscribe` panics | One result with the error; the stream ends. |
 | The field has no `Subscribe` function | `the subscription function "name" is not defined`. |
 | A field fails while executing an event | That event's result has the error, as in a query; the stream goes on. |
 
