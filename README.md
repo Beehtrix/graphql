@@ -219,7 +219,8 @@ fixed in patch releases.
 
 ### 2. Building blocks
 
-- [ ] `extensions` metadata on types, fields and arguments, as in `graphql-js`. ([#11](https://github.com/gql-go/graphql/issues/11))
+- [x] Metadata on types, fields and arguments, the equivalent of `extensions` in
+      `graphql-js`. ([#11](https://github.com/gql-go/graphql/issues/11))
 - [ ] Field middleware: a chain around every resolver, registered on the schema. ([#12](https://github.com/gql-go/graphql/issues/12))
 - [ ] Executable custom directives, built on field middleware. ([#13](https://github.com/gql-go/graphql/issues/13))
 - [ ] Structured errors: first-class `extensions` and a hook to present or mask
@@ -231,6 +232,9 @@ fixed in patch releases.
       rewriting the parse-validate-execute pipeline. ([#17](https://github.com/gql-go/graphql/issues/17))
 - [ ] A hook to observe panics recovered in resolvers, for logging, metrics and
       crash reporting. ([#67](https://github.com/gql-go/graphql/issues/67))
+- [ ] The information a resolver needs reachable in one call: arguments of
+      directives applied to the field, argument definitions, the operation
+      type. ([#175](https://github.com/gql-go/graphql/issues/175))
 
 ### 3. Security
 
@@ -325,10 +329,8 @@ Divergences from the specification:
 
 ### 8. Documentation
 
-- [ ] Guides on the [documentation site](https://gql-go.github.io/graphql/) for
-      every part of the library. Every part of `gql-go/graphql` is covered;
-      serving over HTTP with `gql-go/handler` follows when the handler is
-      documented. ([#93](https://github.com/gql-go/graphql/issues/93))
+- [x] Guides on the [documentation site](https://gql-go.github.io/graphql/) for
+      every part of the library, including serving it over HTTP. ([#93](https://github.com/gql-go/graphql/issues/93))
 - [ ] Doc comments for every exported symbol, and Go examples instead of the
       JavaScript ones in `definition.go`. ([#46](https://github.com/gql-go/graphql/issues/46), [#45](https://github.com/gql-go/graphql/issues/45))
 

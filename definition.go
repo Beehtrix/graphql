@@ -223,6 +223,10 @@ type ScalarConfig struct {
 	Serialize    SerializeFn
 	ParseValue   ParseValueFn
 	ParseLiteral ParseLiteralFn
+
+	// Metadata holds values for the application; it is not exposed in
+	// introspection.
+	Metadata Metadata `json:"-"`
 }
 
 // NewScalar creates a new GraphQLScalar
@@ -291,6 +295,11 @@ func (st *Scalar) Name() string {
 func (st *Scalar) Description() string {
 	return st.PrivateDescription
 
+}
+
+// Metadata returns the metadata given in the Scalar's config.
+func (st *Scalar) Metadata() Metadata {
+	return st.scalarConfig.Metadata
 }
 func (st *Scalar) String() string {
 	return st.PrivateName
@@ -373,6 +382,10 @@ type ObjectConfig struct {
 	Fields      interface{} `json:"fields"`
 	IsTypeOf    IsTypeOfFn  `json:"isTypeOf"`
 	Description string      `json:"description"`
+
+	// Metadata holds values for the application; it is not exposed in
+	// introspection.
+	Metadata Metadata `json:"-"`
 }
 
 type FieldsThunk func() Fields
@@ -419,6 +432,11 @@ func (gt *Object) Name() string {
 }
 func (gt *Object) Description() string {
 	return gt.PrivateDescription
+}
+
+// Metadata returns the metadata given in the Object's config.
+func (gt *Object) Metadata() Metadata {
+	return gt.typeConfig.Metadata
 }
 func (gt *Object) String() string {
 	return gt.PrivateName
@@ -528,6 +546,7 @@ func defineFieldMap(ttype Named, fieldMap Fields) (FieldDefinitionMap, error) {
 		fieldDef := &FieldDefinition{
 			Name:              fieldName,
 			Description:       field.Description,
+			Metadata:          field.Metadata,
 			Type:              field.Type,
 			Resolve:           field.Resolve,
 			Subscribe:         field.Subscribe,
@@ -554,6 +573,7 @@ func defineFieldMap(ttype Named, fieldMap Fields) (FieldDefinitionMap, error) {
 			fieldArg := &Argument{
 				PrivateName:        argName,
 				PrivateDescription: arg.Description,
+				Metadata:           arg.Metadata,
 				Type:               arg.Type,
 				DefaultValue:       arg.DefaultValue,
 			}
@@ -600,6 +620,82 @@ type ResolveInfo struct {
 	VariableValues map[string]interface{}
 }
 
+// FieldDefinition returns the definition of the field being resolved, looked
+// up by FieldName on ParentType, so it also works on a ResolveInfo built
+// outside execution. It returns nil when ParentType is nil, is not an object
+// or interface, or has no such field, as for the introspection fields.
+func (info ResolveInfo) FieldDefinition() *FieldDefinition {
+	switch parent := info.ParentType.(type) {
+	case *Object:
+		if parent != nil {
+			return parent.Fields()[info.FieldName]
+		}
+	case *Interface:
+		if parent != nil {
+			return parent.Fields()[info.FieldName]
+		}
+	}
+	return nil
+}
+
+// FieldMetadata returns the metadata of the field being resolved, or empty
+// Metadata when FieldDefinition returns nil.
+func (info ResolveInfo) FieldMetadata() Metadata {
+	if field := info.FieldDefinition(); field != nil {
+		return field.Metadata
+	}
+	return Metadata{}
+}
+
+// ReturnTypeMetadata returns the metadata of the named type the field
+// returns, unwrapping List and NonNull, or empty Metadata when ReturnType is
+// nil.
+func (info ResolveInfo) ReturnTypeMetadata() Metadata {
+	// GetNamed would dereference a nil *List or *NonNull, which a ResolveInfo
+	// built outside execution may hold.
+	var named Type = info.ReturnType
+	for {
+		if list, ok := named.(*List); ok {
+			if list == nil {
+				return Metadata{}
+			}
+			named = list.OfType
+			continue
+		}
+		if nonNull, ok := named.(*NonNull); ok {
+			if nonNull == nil {
+				return Metadata{}
+			}
+			named = nonNull.OfType
+			continue
+		}
+		break
+	}
+	switch named := named.(type) {
+	case *Object:
+		if named != nil {
+			return named.Metadata()
+		}
+	case *Interface:
+		if named != nil {
+			return named.Metadata()
+		}
+	case *Union:
+		if named != nil {
+			return named.Metadata()
+		}
+	case *Enum:
+		if named != nil {
+			return named.Metadata()
+		}
+	case *Scalar:
+		if named != nil {
+			return named.Metadata()
+		}
+	}
+	return Metadata{}
+}
+
 type Fields map[string]*Field
 
 type Field struct {
@@ -610,6 +706,10 @@ type Field struct {
 	Subscribe         FieldResolveFn      `json:"-"`
 	DeprecationReason string              `json:"deprecationReason"`
 	Description       string              `json:"description"`
+
+	// Metadata holds values for the application; it is not exposed in
+	// introspection.
+	Metadata Metadata `json:"-"`
 }
 
 type FieldConfigArgument map[string]*ArgumentConfig
@@ -618,6 +718,10 @@ type ArgumentConfig struct {
 	Type         Input       `json:"type"`
 	DefaultValue interface{} `json:"defaultValue"`
 	Description  string      `json:"description"`
+
+	// Metadata holds values for the application; it is not exposed in
+	// introspection.
+	Metadata Metadata `json:"-"`
 }
 
 type FieldDefinitionMap map[string]*FieldDefinition
@@ -629,6 +733,9 @@ type FieldDefinition struct {
 	Resolve           FieldResolveFn `json:"-"`
 	Subscribe         FieldResolveFn `json:"-"`
 	DeprecationReason string         `json:"deprecationReason"`
+
+	// Metadata is the metadata of the field's Field config.
+	Metadata Metadata `json:"-"`
 }
 
 type FieldArgument struct {
@@ -643,6 +750,9 @@ type Argument struct {
 	Type               Input       `json:"type"`
 	DefaultValue       interface{} `json:"defaultValue"`
 	PrivateDescription string      `json:"description"`
+
+	// Metadata is the metadata of the argument's ArgumentConfig.
+	Metadata Metadata `json:"-"`
 }
 
 func (st *Argument) Name() string {
@@ -689,6 +799,10 @@ type InterfaceConfig struct {
 	Fields      interface{} `json:"fields"`
 	ResolveType ResolveTypeFn
 	Description string `json:"description"`
+
+	// Metadata holds values for the application; it is not exposed in
+	// introspection.
+	Metadata Metadata `json:"-"`
 }
 
 // ResolveTypeParams Params for ResolveTypeFn()
@@ -741,6 +855,11 @@ func (it *Interface) Name() string {
 
 func (it *Interface) Description() string {
 	return it.PrivateDescription
+}
+
+// Metadata returns the metadata given in the Interface's config.
+func (it *Interface) Metadata() Metadata {
+	return it.typeConfig.Metadata
 }
 
 func (it *Interface) Fields() (fields FieldDefinitionMap) {
@@ -809,6 +928,10 @@ type UnionConfig struct {
 	Types       interface{} `json:"types"`
 	ResolveType ResolveTypeFn
 	Description string `json:"description"`
+
+	// Metadata holds values for the application; it is not exposed in
+	// introspection.
+	Metadata Metadata `json:"-"`
 }
 
 func NewUnion(config UnionConfig) *Union {
@@ -898,6 +1021,11 @@ func (ut *Union) Description() string {
 	return ut.PrivateDescription
 }
 
+// Metadata returns the metadata given in the Union's config.
+func (ut *Union) Metadata() Metadata {
+	return ut.typeConfig.Metadata
+}
+
 func (ut *Union) Error() error {
 	return ut.err
 }
@@ -938,17 +1066,28 @@ type EnumValueConfig struct {
 	Value             interface{} `json:"value"`
 	DeprecationReason string      `json:"deprecationReason"`
 	Description       string      `json:"description"`
+
+	// Metadata holds values for the application; it is not exposed in
+	// introspection.
+	Metadata Metadata `json:"-"`
 }
 type EnumConfig struct {
 	Name        string             `json:"name"`
 	Values      EnumValueConfigMap `json:"values"`
 	Description string             `json:"description"`
+
+	// Metadata holds values for the application; it is not exposed in
+	// introspection.
+	Metadata Metadata `json:"-"`
 }
 type EnumValueDefinition struct {
 	Name              string      `json:"name"`
 	Value             interface{} `json:"value"`
 	DeprecationReason string      `json:"deprecationReason"`
 	Description       string      `json:"description"`
+
+	// Metadata is the metadata of the value's EnumValueConfig.
+	Metadata Metadata `json:"-"`
 }
 
 func NewEnum(config EnumConfig) *Enum {
@@ -994,6 +1133,7 @@ func (gt *Enum) defineEnumValues(valueMap EnumValueConfigMap) ([]*EnumValueDefin
 			Value:             valueConfig.Value,
 			DeprecationReason: valueConfig.DeprecationReason,
 			Description:       valueConfig.Description,
+			Metadata:          valueConfig.Metadata,
 		}
 		if value.Value == nil {
 			value.Value = valueName
@@ -1047,6 +1187,11 @@ func (gt *Enum) Name() string {
 }
 func (gt *Enum) Description() string {
 	return gt.PrivateDescription
+}
+
+// Metadata returns the metadata given in the Enum's config.
+func (gt *Enum) Metadata() Metadata {
+	return gt.enumConfig.Metadata
 }
 func (gt *Enum) String() string {
 	return gt.PrivateName
@@ -1108,12 +1253,19 @@ type InputObjectFieldConfig struct {
 	Type         Input       `json:"type"`
 	DefaultValue interface{} `json:"defaultValue"`
 	Description  string      `json:"description"`
+
+	// Metadata holds values for the application; it is not exposed in
+	// introspection.
+	Metadata Metadata `json:"-"`
 }
 type InputObjectField struct {
 	PrivateName        string      `json:"name"`
 	Type               Input       `json:"type"`
 	DefaultValue       interface{} `json:"defaultValue"`
 	PrivateDescription string      `json:"description"`
+
+	// Metadata is the metadata of the field's InputObjectFieldConfig.
+	Metadata Metadata `json:"-"`
 }
 
 func (st *InputObjectField) Name() string {
@@ -1136,6 +1288,10 @@ type InputObjectConfig struct {
 	Name        string      `json:"name"`
 	Fields      interface{} `json:"fields"`
 	Description string      `json:"description"`
+
+	// Metadata holds values for the application; it is not exposed in
+	// introspection.
+	Metadata Metadata `json:"-"`
 }
 
 func NewInputObject(config InputObjectConfig) *InputObject {
@@ -1188,6 +1344,7 @@ func (gt *InputObject) defineFieldMap() InputObjectFieldMap {
 		field.Type = fieldConfig.Type
 		field.PrivateDescription = fieldConfig.Description
 		field.DefaultValue = fieldConfig.DefaultValue
+		field.Metadata = fieldConfig.Metadata
 		resultFieldMap[fieldName] = field
 	}
 	gt.init = true
@@ -1217,6 +1374,11 @@ func (gt *InputObject) Name() string {
 }
 func (gt *InputObject) Description() string {
 	return gt.PrivateDescription
+}
+
+// Metadata returns the metadata given in the InputObject's config.
+func (gt *InputObject) Metadata() Metadata {
+	return gt.typeConfig.Metadata
 }
 func (gt *InputObject) String() string {
 	return gt.PrivateName
