@@ -170,7 +170,8 @@ func TestIndent_Internal(t *testing.T) {
 }
 
 func TestPrint_PanicRecover(t *testing.T) {
-	// Replace a reducer with one that panics to test Print's recover path
+	// Replace a reducer with one that panics to exercise Print's deferred
+	// recover fallback for a non-nil node (not the Visit-nil path).
 	originalFn := printDocASTReducer["Name"]
 	printDocASTReducer["Name"] = func(p visitor.VisitFuncParams) (string, interface{}) {
 		panic("simulated panic")
@@ -194,7 +195,11 @@ func TestPrint_PanicRecover(t *testing.T) {
 		},
 	})
 
-	_ = Print(doc)
+	got := Print(doc)
+	expected := fmt.Sprintf("%v", doc)
+	if got != expected {
+		t.Fatalf("Print panic fallback: got %#v, want %#v", got, expected)
+	}
 }
 
 func TestPrintDocASTReducer_Name(t *testing.T) {
@@ -296,9 +301,9 @@ func TestPrintDocASTReducer_OperationDefinition(t *testing.T) {
 	})
 	action2, val2 := fn(visitor.VisitFuncParams{
 		Node: ast.NewOperationDefinition(&ast.OperationDefinition{
-			Operation:     ast.OperationTypeMutation,
-			Name:          ast.NewName(&ast.Name{Value: "myMutation"}),
-			SelectionSet:  selSet,
+			Operation:    ast.OperationTypeMutation,
+			Name:         ast.NewName(&ast.Name{Value: "myMutation"}),
+			SelectionSet: selSet,
 		}),
 	})
 	if action2 != visitor.ActionUpdate {
@@ -460,7 +465,7 @@ func TestPrintDocASTReducer_FragmentDefinition(t *testing.T) {
 	// *ast.FragmentDefinition path
 	action, val := fn(visitor.VisitFuncParams{
 		Node: ast.NewFragmentDefinition(&ast.FragmentDefinition{
-			Name: ast.NewName(&ast.Name{Value: "myFrag"}),
+			Name:          ast.NewName(&ast.Name{Value: "myFrag"}),
 			TypeCondition: ast.NewNamed(&ast.Named{Name: ast.NewName(&ast.Name{Value: "User"})}),
 			SelectionSet: ast.NewSelectionSet(&ast.SelectionSet{
 				Selections: []ast.Selection{
