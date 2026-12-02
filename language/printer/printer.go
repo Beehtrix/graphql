@@ -954,14 +954,16 @@ var printDocASTReducer = map[string]visitor.VisitFunc{
 }
 
 func Print(astNode ast.Node) (printed interface{}) {
-	defer func() interface{} {
+	defer func() {
 		if r := recover(); r != nil {
-			return fmt.Sprintf("%v", astNode)
+			printed = fmt.Sprintf("%v", astNode)
 		}
-		return printed
 	}()
 	printed = visitor.Visit(astNode, &visitor.VisitorOptions{
 		LeaveKindMap: printDocASTReducer,
 	}, nil)
+	if printed == nil {
+		printed = fmt.Sprintf("%v", astNode)
+	}
 	return printed
 }
