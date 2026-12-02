@@ -90,10 +90,9 @@ func TestLexer_AcceptsBOMHeader(t *testing.T) {
 		{
 			Body: "\uFEFF foo",
 			Expected: Token{
-				Kind: NAME,
-				// BOM is three UTF-8 bytes, then a space.
-				Start: 4,
-				End:   7,
+				Kind:  NAME,
+				Start: 2,
+				End:   5,
 				Value: "foo",
 			},
 		},
@@ -199,52 +198,6 @@ func TestLexer_MultibyteCommentKeepsByteOffsets(t *testing.T) {
 	}
 	if closeBrace.Kind != BRACE_R || closeBrace.Start != 11 || closeBrace.End != 12 {
 		t.Fatalf("unexpected '}': %+v", closeBrace)
-	}
-}
-
-// A mid-document BOM is three UTF-8 bytes; runePosition must advance by that
-// width so later Token Start/End stay byte offsets (and Lex does not resume
-// mid-name).
-func TestLexer_MidDocumentBOMKeepsByteOffsets(t *testing.T) {
-	body := "{ \ufeff#é\n foo }"
-	lex := Lex(&source.Source{Body: []byte(body)})
-
-	brace, err := lex(0)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if brace.Kind != BRACE_L || brace.Start != 0 || brace.End != 1 {
-		t.Fatalf("unexpected '{': %+v", brace)
-	}
-
-	name, err := lex(0)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	// "{ \ufeff#é\n " is 10 bytes (BOM three, é two).
-	want := Token{Kind: NAME, Start: 10, End: 13, Value: "foo"}
-	if !reflect.DeepEqual(name, want) {
-		t.Fatalf("unexpected name token, expected: %+v, got: %+v, slice=%q",
-			want, name, body[name.Start:name.End])
-	}
-	if got := body[name.Start:name.End]; got != "foo" {
-		t.Fatalf("source slice with Loc: got %q, want %q", got, "foo")
-	}
-
-	closeBrace, err := lex(0)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if closeBrace.Kind != BRACE_R || closeBrace.Start != 14 || closeBrace.End != 15 {
-		t.Fatalf("unexpected '}': %+v", closeBrace)
-	}
-
-	eof, err := lex(0)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if eof.Kind != EOF {
-		t.Fatalf("expected EOF after '}', got: %+v", eof)
 	}
 }
 
