@@ -170,8 +170,37 @@ func TestIndent_Internal(t *testing.T) {
 }
 
 func TestPrint_PanicRecover(t *testing.T) {
-	// Replace a reducer with one that panics to exercise Print's deferred
-	// recover fallback for a non-nil node (not the Visit-nil path).
+	// Replace a reducer with one that panics to test Print's recover path
+	originalFn := printDocASTReducer["Name"]
+	printDocASTReducer["Name"] = func(p visitor.VisitFuncParams) (string, interface{}) {
+		panic("simulated panic")
+	}
+	defer func() {
+		printDocASTReducer["Name"] = originalFn
+	}()
+
+	doc := ast.NewDocument(&ast.Document{
+		Definitions: []ast.Node{
+			ast.NewOperationDefinition(&ast.OperationDefinition{
+				Operation: ast.OperationTypeQuery,
+				SelectionSet: ast.NewSelectionSet(&ast.SelectionSet{
+					Selections: []ast.Selection{
+						ast.NewField(&ast.Field{
+							Name: ast.NewName(&ast.Name{Value: "foo"}),
+						}),
+					},
+				}),
+			}),
+		},
+	})
+
+	_ = Print(doc)
+}
+
+func TestPrint_PanicRecoverReturnsNodeFallback(t *testing.T) {
+	// A panic while printing a non-nil node returns the fmt.Sprintf("%v", node)
+	// fallback through the named result. This is distinct from the Visit-nil path
+	// (Print(&ast.Field{})), and Print(nil) still returns nil.
 	originalFn := printDocASTReducer["Name"]
 	printDocASTReducer["Name"] = func(p visitor.VisitFuncParams) (string, interface{}) {
 		panic("simulated panic")
@@ -301,9 +330,9 @@ func TestPrintDocASTReducer_OperationDefinition(t *testing.T) {
 	})
 	action2, val2 := fn(visitor.VisitFuncParams{
 		Node: ast.NewOperationDefinition(&ast.OperationDefinition{
-			Operation:    ast.OperationTypeMutation,
-			Name:         ast.NewName(&ast.Name{Value: "myMutation"}),
-			SelectionSet: selSet,
+			Operation:     ast.OperationTypeMutation,
+			Name:          ast.NewName(&ast.Name{Value: "myMutation"}),
+			SelectionSet:  selSet,
 		}),
 	})
 	if action2 != visitor.ActionUpdate {
@@ -465,7 +494,7 @@ func TestPrintDocASTReducer_FragmentDefinition(t *testing.T) {
 	// *ast.FragmentDefinition path
 	action, val := fn(visitor.VisitFuncParams{
 		Node: ast.NewFragmentDefinition(&ast.FragmentDefinition{
-			Name:          ast.NewName(&ast.Name{Value: "myFrag"}),
+			Name: ast.NewName(&ast.Name{Value: "myFrag"}),
 			TypeCondition: ast.NewNamed(&ast.Named{Name: ast.NewName(&ast.Name{Value: "User"})}),
 			SelectionSet: ast.NewSelectionSet(&ast.SelectionSet{
 				Selections: []ast.Selection{
