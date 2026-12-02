@@ -75,10 +75,10 @@ func TestPrinter_PrintPanicFallback(t *testing.T) {
 		t.Fatalf("Unexpected fallback, Diff: %v", testutil.Diff(expected, s))
 	}
 
-	// Nil root panics inside Visit; the deferred recover must assign the named result.
+	// Print(nil) panics inside Visit; keep the v0.8.1 default of returning nil.
 	gotNil := printer.Print(nil)
-	if gotNil != "<nil>" {
-		t.Fatalf("Print(nil) = %#v; want fallback %q", gotNil, "<nil>")
+	if gotNil != nil {
+		t.Fatalf("Print(nil) = %#v; want nil", gotNil)
 	}
 }
 
