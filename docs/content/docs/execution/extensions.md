@@ -155,8 +155,7 @@ One case still escapes this handling:
   values, or better, do not panic in hooks.
 
 When `Params.Context` or `ExecuteParams.Context` is not set, the hooks receive
-`context.Background()`, as resolvers do
-([#144](https://github.com/gql-go/graphql/issues/144)).
+`context.Background()`, as resolvers do.
 
 ## Cost
 
