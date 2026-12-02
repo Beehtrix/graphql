@@ -121,6 +121,26 @@ option, because no valid result changes:
 - The `null` literal is accepted, as in the specification, instead of being a
   syntax error. Unless `Coercion` is enabled, an explicit `null` reaches the
   resolver as an omitted value does (`v0.12.0`).
+- A union definition without members, `union U`, parses as the specification
+  allows, instead of being a syntax error, and prints back the same way
+  (`v0.12.2`).
+- An object type added with `Schema.AppendType` is a possible type of its
+  interfaces even when an interface was already checked before the call.
+  Before, such a value could fail with `Runtime Object type "X" is not a
+  possible type for "Y".` Each `AppendType` also listed the earlier
+  implementations of an interface again, in `PossibleTypes` and in the
+  `possibleTypes` of introspection; they are listed once, and a rejected
+  `AppendType` no longer adds its types to them (`v0.13.1`).
+- `Schema.IsPossibleType` answers for the union or interface it is given.
+  Before, it cached answers by type name, so a different union or interface
+  with the same name could get another type's answer, depending on the order
+  of the calls (`v0.13.1`).
+- With `PlanCacheOptions.Normalize`, queries that differ in a directive, in a
+  variable's default value, in a literal string inside a fragment, or in
+  fragments and operations the executed operation does not use get separate
+  plans. Before, they could share one, and the second query ran with the first
+  one's plan or validation result, returning its fields, its default, its
+  arguments or its validation errors (`v0.13.1`).
 
 ## Security fixes that change behaviour
 

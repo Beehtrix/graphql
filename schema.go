@@ -1,5 +1,7 @@
 package graphql
 
+import "sync/atomic"
+
 type SchemaConfig struct {
 	Query        *Object
 	Mutation     *Object
@@ -52,8 +54,10 @@ type Schema struct {
 	mutationType     *Object
 	subscriptionType *Object
 	implementations  map[string][]*Object
-	possibleTypeMap  map[string]map[string]bool
 	extensions       []Extension
+	// possibleTypes is shared by every copy of the schema, like typeMap and
+	// implementations, so a copy made before AppendType sees its result.
+	possibleTypes *possibleTypeIndex
 	// options holds the opt-in settings behind one pointer, so that Schema,
 	// which ResolveInfo embeds by value, stays small.
 	options *schemaOptions
@@ -151,21 +155,7 @@ func NewSchema(config SchemaConfig) (Schema, error) {
 	schema.typeMap = typeMap
 
 	// Keep track of all implementations by interface name.
-	if schema.implementations == nil {
-		schema.implementations = map[string][]*Object{}
-	}
-	for _, ttype := range schema.typeMap {
-		if ttype, ok := ttype.(*Object); ok {
-			for _, iface := range ttype.Interfaces() {
-				impls, ok := schema.implementations[iface.Name()]
-				if impls == nil || !ok {
-					impls = []*Object{}
-				}
-				impls = append(impls, ttype)
-				schema.implementations[iface.Name()] = impls
-			}
-		}
-	}
+	schema.implementations = collectImplementations(schema.typeMap, nil)
 
 	// Enforce correct interface implementations
 	for _, ttype := range schema.typeMap {
@@ -178,6 +168,8 @@ func NewSchema(config SchemaConfig) (Schema, error) {
 			}
 		}
 	}
+	schema.possibleTypes = &possibleTypeIndex{}
+	schema.possibleTypes.store(buildPossibleTypeMap(&schema))
 
 	// Add extensions from config
 	if len(config.Extensions) != 0 {
@@ -202,29 +194,21 @@ func NewSchema(config SchemaConfig) (Schema, error) {
 //Added Check implementation of interfaces at runtime..
 //Add Implementations at Runtime..
 func (gq *Schema) AddImplementation() error {
-
-	// Keep track of all implementations by interface name.
-	if gq.implementations == nil {
-		gq.implementations = map[string][]*Object{}
-	}
-	for _, ttype := range gq.typeMap {
-		if ttype, ok := ttype.(*Object); ok {
-			for _, iface := range ttype.Interfaces() {
-				impls, ok := gq.implementations[iface.Name()]
-				if impls == nil || !ok {
-					impls = []*Object{}
-				}
-				impls = append(impls, ttype)
-				gq.implementations[iface.Name()] = impls
-			}
-		}
-	}
+	// Validate against a private candidate, so nothing shared with other copies
+	// of the schema changes unless validation succeeds. The candidate holds the
+	// rebuilt implementations and possible types, since checking a field type
+	// can ask whether an appended object implements an interface. Rebuilding
+	// instead of appending keeps each type listed once.
+	candidate := *gq
+	candidate.implementations = collectImplementations(gq.typeMap, gq.implementations)
+	candidate.possibleTypes = &possibleTypeIndex{}
+	candidate.possibleTypes.store(buildPossibleTypeMap(&candidate))
 
 	// Enforce correct interface implementations
-	for _, ttype := range gq.typeMap {
+	for _, ttype := range candidate.typeMap {
 		if ttype, ok := ttype.(*Object); ok {
 			for _, iface := range ttype.Interfaces() {
-				err := assertObjectImplementsInterface(gq, ttype, iface)
+				err := assertObjectImplementsInterface(&candidate, ttype, iface)
 				if err != nil {
 					return err
 				}
@@ -232,7 +216,66 @@ func (gq *Schema) AddImplementation() error {
 		}
 	}
 
+	gq.replaceImplementations(candidate.implementations)
+	if gq.possibleTypes == nil {
+		gq.possibleTypes = &possibleTypeIndex{}
+	}
+	gq.possibleTypes.store(candidate.possibleTypes.load())
 	return nil
+}
+
+// replaceImplementations writes impls into the implementations map in place,
+// since every copy of the schema shares it. Entries are overwritten, never
+// cleared first, so no interface is missing in between; none needs deleting,
+// as the type map only grows.
+func (gq *Schema) replaceImplementations(impls map[string][]*Object) {
+	if gq.implementations == nil {
+		gq.implementations = map[string][]*Object{}
+	}
+	for name, objects := range impls {
+		gq.implementations[name] = objects
+	}
+}
+
+// collectImplementations returns the object types of typeMap that implement
+// each interface, keyed by interface name, each type once. Types listed in
+// previous keep their order and come first, since default type resolution
+// picks the first type whose IsTypeOf matches.
+func collectImplementations(typeMap TypeMap, previous map[string][]*Object) map[string][]*Object {
+	current := map[string][]*Object{}
+	isCurrent := map[string]map[*Object]bool{}
+	for _, ttype := range typeMap {
+		if object, ok := ttype.(*Object); ok {
+			for _, iface := range object.Interfaces() {
+				name := iface.Name()
+				if isCurrent[name] == nil {
+					isCurrent[name] = map[*Object]bool{}
+				}
+				if !isCurrent[name][object] {
+					isCurrent[name][object] = true
+					current[name] = append(current[name], object)
+				}
+			}
+		}
+	}
+	impls := make(map[string][]*Object, len(current))
+	for name, objects := range current {
+		listed := map[*Object]bool{}
+		ordered := make([]*Object, 0, len(objects))
+		for _, object := range previous[name] {
+			if isCurrent[name][object] && !listed[object] {
+				listed[object] = true
+				ordered = append(ordered, object)
+			}
+		}
+		for _, object := range objects {
+			if !listed[object] {
+				ordered = append(ordered, object)
+			}
+		}
+		impls[name] = ordered
+	}
+	return impls
 }
 
 //Edited. To check add Types at RunTime..
@@ -295,25 +338,70 @@ func (gq *Schema) PossibleTypes(abstractType Abstract) []*Object {
 	return []*Object{}
 }
 func (gq *Schema) IsPossibleType(abstractType Abstract, possibleType *Object) bool {
-	possibleTypeMap := gq.possibleTypeMap
-	if possibleTypeMap == nil {
-		possibleTypeMap = map[string]map[string]bool{}
+	if entry, ok := gq.possibleTypes.load()[abstractType.Name()]; ok && entry.abstractType == abstractType {
+		return entry.names[possibleType.Name()]
 	}
-
-	if typeMap, ok := possibleTypeMap[abstractType.Name()]; !ok {
-		typeMap = map[string]bool{}
-		for _, possibleType := range gq.PossibleTypes(abstractType) {
-			typeMap[possibleType.Name()] = true
+	// An abstract type outside the schema, even one named like a schema type,
+	// or a Schema not built by NewSchema:
+	// answer without caching, since the map must stay read-only.
+	for _, ttype := range gq.PossibleTypes(abstractType) {
+		if ttype.Name() == possibleType.Name() {
+			return true
 		}
-		possibleTypeMap[abstractType.Name()] = typeMap
-	}
-
-	gq.possibleTypeMap = possibleTypeMap
-	if typeMap, ok := possibleTypeMap[abstractType.Name()]; ok {
-		isPossible, _ := typeMap[possibleType.Name()]
-		return isPossible
 	}
 	return false
+}
+
+// possibleTypeIndex holds the possible type names of each union and interface
+// in a schema. NewSchema and AddImplementation replace the map atomically and
+// nothing writes to a published map, so concurrent executions can read it.
+type possibleTypeIndex struct {
+	names atomic.Pointer[map[string]possibleTypeEntry]
+}
+
+// possibleTypeEntry records the abstract type it was built from, so that a
+// different type with the same name is not answered from it.
+type possibleTypeEntry struct {
+	abstractType Abstract
+	names        map[string]bool
+}
+
+func (idx *possibleTypeIndex) store(names map[string]possibleTypeEntry) {
+	idx.names.Store(&names)
+}
+
+// load returns the published map, or nil for a nil index or before any store.
+func (idx *possibleTypeIndex) load() map[string]possibleTypeEntry {
+	if idx == nil {
+		return nil
+	}
+	if names := idx.names.Load(); names != nil {
+		return *names
+	}
+	return nil
+}
+
+// buildPossibleTypeMap returns the possible type names of every abstract type
+// in the schema's type map.
+func buildPossibleTypeMap(gq *Schema) map[string]possibleTypeEntry {
+	possibleTypeMap := map[string]possibleTypeEntry{}
+	for _, ttype := range gq.typeMap {
+		var abstractType Abstract
+		switch ttype := ttype.(type) {
+		case *Union:
+			abstractType = ttype
+		case *Interface:
+			abstractType = ttype
+		default:
+			continue
+		}
+		names := map[string]bool{}
+		for _, possibleType := range gq.PossibleTypes(abstractType) {
+			names[possibleType.Name()] = true
+		}
+		possibleTypeMap[abstractType.Name()] = possibleTypeEntry{abstractType: abstractType, names: names}
+	}
+	return possibleTypeMap
 }
 
 // AddExtensions can be used to add additional extensions to the schema
