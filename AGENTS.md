@@ -203,6 +203,13 @@ how to use the library and link there instead of repeating signatures.
   `docs:`, `test:`, `refactor:`, `perf:`, `ci:`, `chore:`. Keep the subject
   short and imperative. Breaking changes (`!`) are not accepted; see rule 1.
 - Keep pull requests small and focused on one change.
+- We suggest ticking **Allow edits by maintainers** when you open a pull
+  request from a fork. It is not required, but it gets your change merged
+  sooner: maintainers can bring the branch up to date with `master`, which
+  branch protection requires before merging, and push small fixes such as a
+  missing test case, a guide update or a wording change themselves, instead
+  of waiting for another round. They describe what they pushed in a comment.
+  The option is not available for a fork owned by an organization.
 - Contributions made with AI tools are welcome. The author is responsible for
   understanding, testing and defending every line, and ticks the AI-assistance
   box in the pull request template when the tool wrote a substantial part of
@@ -242,8 +249,9 @@ the tests again.
 
 ## Versions and tags
 
-- Releases follow [semantic versioning](https://semver.org/) within `v0`: a new
-  feature is a minor release (`v0.10.0`), fixes only are a patch (`v0.9.1`).
+- Releases follow [semantic versioning](https://semver.org/) within `v0`: a
+  release that adds to the exported API is a minor release (`v0.10.0`), even
+  when the addition exists to support a fix; fixes only are a patch (`v0.9.1`).
 - Maintainers cut releases with the `Release` workflow (Actions, Run
   workflow, enter the version). It runs the tests, checks that the exported API
   has no incompatible change against `graphql-go/graphql` `v0.8.1` (ignoring the
