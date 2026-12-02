@@ -145,7 +145,7 @@ have no location or path.
 | `ResolveFieldDidStart` | The field resolves as usual, with the error added; that extension's finish function is not called for the field. |
 | `ExecutionFinishFunc`, `ResolveFieldFinishFunc`, `HasResult`, `GetResult` | The error is added to the response, and the data is kept. A panic in `HasResult` is reported as `GetResult`. |
 
-One case still escapes this handling:
+Hooks can still fail when no context is supplied:
 
 - **No context.** When `Params.Context` is not set, the hooks receive a nil
   context, so `context.WithValue(ctx, ...)` panics, with the effect above
