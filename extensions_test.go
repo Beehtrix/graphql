@@ -67,6 +67,32 @@ func TestExtensionInitPanic(t *testing.T) {
 	}
 }
 
+func TestExtensionInitPanicString(t *testing.T) {
+	ext := newtestExt("testExt")
+	ext.initFn = func(ctx context.Context, p *graphql.Params) context.Context {
+		panic("boom")
+	}
+
+	schema := tinit(t)
+	query := `query Example { a }`
+	schema.AddExtensions(ext)
+
+	result := graphql.Do(graphql.Params{
+		Schema:        schema,
+		RequestString: query,
+	})
+
+	expected := &graphql.Result{
+		Data: nil,
+		Errors: []gqlerrors.FormattedError{
+			gqlerrors.FormatError(fmt.Errorf("%s.Init: %v", ext.Name(), "boom")),
+		},
+	}
+	if !reflect.DeepEqual(expected, result) {
+		t.Fatalf("Unexpected result, Diff: %v", testutil.Diff(expected, result))
+	}
+}
+
 func TestExtensionParseDidStartPanic(t *testing.T) {
 	ext := newtestExt("testExt")
 	ext.parseDidStartFn = func(ctx context.Context) (context.Context, graphql.ParseFinishFunc) {
