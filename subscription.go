@@ -95,13 +95,12 @@ func ExecuteSubscription(p ExecuteParams) chan *Result {
 			if err := recover(); err != nil {
 				e, ok := err.(error)
 				if !ok {
-					return
+					e = fmt.Errorf("%v", err)
 				}
 				resultChannel <- &Result{
 					Errors: gqlerrors.FormatErrors(e),
 				}
 			}
-			return
 		}()
 
 		exeContext, err := buildExecutionContext(buildExecutionCtxParams{
