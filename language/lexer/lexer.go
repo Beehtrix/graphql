@@ -614,7 +614,7 @@ func positionAfterWhitespace(body []byte, startPosition int) (position int, rune
 				// Comma
 				code == 0x002C {
 				position += n
-				runePosition++
+				runePosition += n
 			} else if code == 35 { // #
 				// Advance by byte width so Token Start/End stay byte offsets
 				// when the comment contains multibyte UTF-8 characters.
