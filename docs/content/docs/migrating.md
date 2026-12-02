@@ -83,7 +83,8 @@ and `ResolveInfo` built by hand, `Schema.AppendType` after `NewSchema`, and
 panics in resolvers turned into field errors.
 
 New behaviour is opt-in: it is enabled through configuration, and the default
-stays as it was.
+stays as it was. The exception is a security fix that cannot be made safe as an
+option; see [Security fixes that change behaviour](#security-fixes-that-change-behaviour).
 
 Before enabling a report mode in production, consider how much it will log.
 With `Coercion` in report mode, every explicit `null` sent for an argument or
@@ -102,6 +103,7 @@ does that in the default mode, with nothing to log. See
 | `v0.10.0` | Go 1.27 is the minimum version. No API or behaviour change. |
 | `v0.11.0` | `SchemaConfig.Serialization`, an opt-in mode that reports or rejects values that cannot be serialized to the built-in scalars and enums. |
 | `v0.12.0` | The `null` literal, `ResolveParams.ArgumentState` to tell an explicit `null` from an omitted argument, and `SchemaConfig.Coercion`, an opt-in mode that reports or keeps explicit `null` values in `ResolveParams.Args`. |
+| `v0.13.0` | `Metadata` on every schema element, the equivalent of `extensions` in `graphql-js`: values the application attaches to types, fields and arguments, not exposed in introspection. |
 
 The [release notes](https://github.com/gql-go/graphql/releases) list every change
 and credit their authors.
@@ -119,6 +121,32 @@ option, because no valid result changes:
 - The `null` literal is accepted, as in the specification, instead of being a
   syntax error. Unless `Coercion` is enabled, an explicit `null` reaches the
   resolver as an omitted value does (`v0.12.0`).
+- An object type added with `Schema.AppendType` is a possible type of its
+  interfaces even when an interface was already checked before the call.
+  Before, such a value could fail with `Runtime Object type "X" is not a
+  possible type for "Y".` Each `AppendType` also listed the earlier
+  implementations of an interface again, in `PossibleTypes` and in the
+  `possibleTypes` of introspection; they are listed once, and a rejected
+  `AppendType` no longer adds its types to them (`v0.13.1`).
+- `Schema.IsPossibleType` answers for the union or interface it is given.
+  Before, it cached answers by type name, so a different union or interface
+  with the same name could get another type's answer, depending on the order
+  of the calls (`v0.13.1`).
+- With `PlanCacheOptions.Normalize`, queries that differ in a directive, in a
+  variable's default value, or in a literal string inside a fragment get
+  separate plans. Before, they could share one, and the second query ran with
+  the first one's plan, returning its fields, its default or its arguments
+  (`v0.13.1`).
+
+## Security fixes that change behaviour
+
+- **`gql-go/handler` `v0.4.1` and `v0.3.2`**: mutations run only from a `POST`
+  with an `application/json` or `application/graphql` body. `graphql-go/handler`
+  ran them from `GET` requests and form bodies too, which allowed cross-site
+  request forgery with cookie authentication
+  ([GHSA-4gfj-j6mf-x2mh](https://github.com/gql-go/handler/security/advisories/GHSA-4gfj-j6mf-x2mh)).
+  Clients that send mutations that way must send them as `POST` with JSON; see
+  [Serving over HTTP]({{< relref "http/serving-over-http#gql-gohandler" >}}).
 
 ## Older versions
 
