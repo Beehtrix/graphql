@@ -470,6 +470,85 @@ func (t *testExt) ResolveFieldDidStart(ctx context.Context, i *graphql.ResolveIn
 	return t.resolveFieldDidStartFn(ctx, i)
 }
 
+func TestExtensionHooksReceiveBackgroundContextWhenUnset(t *testing.T) {
+	type ctxKey struct{}
+	var seen []string
+	record := func(name string, ctx context.Context) context.Context {
+		if ctx == nil {
+			t.Errorf("%s received nil context", name)
+			return context.Background()
+		}
+		seen = append(seen, name)
+		return context.WithValue(ctx, ctxKey{}, name)
+	}
+
+	ext := newtestExt("ctxExt")
+	ext.initFn = func(ctx context.Context, p *graphql.Params) context.Context {
+		return record("Init", ctx)
+	}
+	ext.parseDidStartFn = func(ctx context.Context) (context.Context, graphql.ParseFinishFunc) {
+		return record("ParseDidStart", ctx), func(error) {}
+	}
+	ext.validationDidStartFn = func(ctx context.Context) (context.Context, graphql.ValidationFinishFunc) {
+		return record("ValidationDidStart", ctx), func([]gqlerrors.FormattedError) {}
+	}
+	ext.executionDidStartFn = func(ctx context.Context) (context.Context, graphql.ExecutionFinishFunc) {
+		return record("ExecutionDidStart", ctx), func(*graphql.Result) {}
+	}
+	ext.resolveFieldDidStartFn = func(ctx context.Context, i *graphql.ResolveInfo) (context.Context, graphql.ResolveFieldFinishFunc) {
+		return record("ResolveFieldDidStart", ctx), func(interface{}, error) {}
+	}
+
+	schema := tinit(t)
+	schema.AddExtensions(ext)
+
+	result := graphql.Do(graphql.Params{
+		Schema:        schema,
+		RequestString: `{ a }`,
+	})
+	if result.HasErrors() {
+		t.Fatalf("unexpected errors: %v", result.Errors)
+	}
+	expected := []string{
+		"Init",
+		"ParseDidStart",
+		"ValidationDidStart",
+		"ExecutionDidStart",
+		"ResolveFieldDidStart",
+	}
+	if !reflect.DeepEqual(seen, expected) {
+		t.Fatalf("hooks: got %v, want %v", seen, expected)
+	}
+}
+
+func TestExtensionExecutionDidStartBackgroundContextWhenUnsetOnExecute(t *testing.T) {
+	type ctxKey struct{}
+	var got context.Context
+	ext := newtestExt("ctxExt")
+	ext.executionDidStartFn = func(ctx context.Context) (context.Context, graphql.ExecutionFinishFunc) {
+		got = ctx
+		return context.WithValue(ctx, ctxKey{}, 1), func(*graphql.Result) {}
+	}
+
+	schema := tinit(t)
+	schema.AddExtensions(ext)
+
+	astDoc := testutil.TestParse(t, `{ a }`)
+	result := graphql.Execute(graphql.ExecuteParams{
+		Schema: schema,
+		AST:    astDoc,
+	})
+	if result.HasErrors() {
+		t.Fatalf("unexpected errors: %v", result.Errors)
+	}
+	if got == nil {
+		t.Fatal("ExecutionDidStart received nil context")
+	}
+	if got.Value(ctxKey{}) != nil {
+		t.Fatalf("ExecutionDidStart received a context that already had ctxKey set")
+	}
+}
+
 func TestExtensionExecutionDidStartContextReachesResolvers(t *testing.T) {
 	type ctxKey struct{}
 	var seen []string
