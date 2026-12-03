@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/gql-go/graphql"
 	"github.com/gql-go/graphql/testutil"
@@ -251,6 +252,40 @@ func TestSchemaSubscribe(t *testing.T) {
 			},
 		},
 	})
+}
+
+// With GODEBUG=panicnil=1, panic(nil) makes recover return nil. The stream must
+// still end with an error result instead of closing empty.
+func TestSchemaSubscribeNilPanicWithPanicNilSetting(t *testing.T) {
+	t.Setenv("GODEBUG", "panicnil=1")
+
+	schema := makeSubscriptionSchema(t, graphql.ObjectConfig{
+		Name: "Subscription",
+		Fields: graphql.Fields{
+			"should_error": &graphql.Field{
+				Type: graphql.String,
+				Subscribe: func(p graphql.ResolveParams) (interface{}, error) {
+					panic(nil)
+				},
+			},
+		},
+	})
+	ch := graphql.Subscribe(graphql.Params{
+		Schema:        schema,
+		RequestString: `subscription { should_error }`,
+	})
+
+	select {
+	case res, ok := <-ch:
+		if !ok {
+			t.Fatal("stream closed without a result")
+		}
+		if len(res.Errors) != 1 {
+			t.Fatalf("expected one error, got %v", res.Errors)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for a result")
+	}
 }
 
 func makeSubscribeToStringFunction(elements []string) func(p graphql.ResolveParams) (interface{}, error) {

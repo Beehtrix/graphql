@@ -101,10 +101,18 @@ func ExecuteSubscription(p ExecuteParams) chan *Result {
 	}
 	go func() {
 		defer close(resultChannel)
+		// inSubscribe is true while the field's Subscribe function runs. With
+		// GODEBUG=panicnil=1, panic(nil) makes recover return nil, so a panic
+		// there is detected by this flag instead of the recovered value.
+		inSubscribe := false
 		defer func() {
-			if err := recover(); err != nil {
+			err := recover()
+			if err != nil || inSubscribe {
 				e, ok := err.(error)
 				if !ok {
+					if err == nil {
+						err = "panic called with a nil value"
+					}
 					e = fmt.Errorf("%v", err)
 				}
 				send(&Result{
@@ -197,6 +205,7 @@ func ExecuteSubscription(p ExecuteParams) chan *Result {
 			VariableValues: exeContext.VariableValues,
 		}
 
+		inSubscribe = true
 		fieldResult, err := resolveFn(ResolveParams{
 			Source:  p.Root,
 			Args:    args,
@@ -204,6 +213,7 @@ func ExecuteSubscription(p ExecuteParams) chan *Result {
 			Context: p.Context,
 			exec:    exeContext,
 		})
+		inSubscribe = false
 		if err != nil {
 			send(&Result{
 				Errors: gqlerrors.FormatErrors(err),
