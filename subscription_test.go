@@ -3,6 +3,7 @@ package graphql_test
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"testing"
 
 	"github.com/gql-go/graphql"
@@ -132,6 +133,28 @@ func TestSchemaSubscribe(t *testing.T) {
 			`,
 			ExpectedResults: []testutil.TestResponse{
 				{Errors: []string{"got a panic string"}},
+			},
+		},
+		{
+			Name: "nil panic inside subscribe is recovered",
+			Schema: makeSubscriptionSchema(t, graphql.ObjectConfig{
+				Name: "Subscription",
+				Fields: graphql.Fields{
+					"should_error": &graphql.Field{
+						Type: graphql.String,
+						Subscribe: func(p graphql.ResolveParams) (interface{}, error) {
+							panic(nil)
+						},
+					},
+				},
+			}),
+			Query: `
+				subscription {
+					should_error
+				}
+			`,
+			ExpectedResults: []testutil.TestResponse{
+				{Errors: []string{(&runtime.PanicNilError{}).Error()}},
 			},
 		},
 		{
