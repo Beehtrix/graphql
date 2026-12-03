@@ -1,5 +1,6 @@
 ---
 title: Extensions
+description: "Write a GraphQL extension in Go for tracing, metrics and logging across parsing, validation, execution and resolvers."
 weight: 4
 ---
 
@@ -145,12 +146,8 @@ have no location or path.
 | `ResolveFieldDidStart` | The field resolves as usual, with the error added; that extension's finish function is not called for the field. |
 | `ExecutionFinishFunc`, `ResolveFieldFinishFunc`, `HasResult`, `GetResult` | The error is added to the response, and the data is kept. A panic in `HasResult` is reported as `GetResult`. |
 
-Hooks can still fail when no context is supplied:
-
-- **No context.** When `Params.Context` is not set, the hooks receive a nil
-  context, so `context.WithValue(ctx, ...)` panics, with the effect above
-  ([#144](https://github.com/gql-go/graphql/issues/144)). Always pass a context,
-  as the example does.
+When `Params.Context` or `ExecuteParams.Context` is not set, the hooks receive
+`context.Background()`, as resolvers do.
 
 ## Cost
 
