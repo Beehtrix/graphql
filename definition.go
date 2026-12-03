@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"sync/atomic"
 
 	"github.com/gql-go/graphql/language/ast"
 )
@@ -579,6 +580,11 @@ func defineFieldMap(ttype Named, fieldMap Fields) (FieldDefinitionMap, error) {
 			}
 			fieldDef.Args = append(fieldDef.Args, fieldArg)
 		}
+		if field.check != nil {
+			if err = field.check(ttype, fieldName, fieldDef.Args); err != nil {
+				return resultFieldMap, err
+			}
+		}
 		resultFieldMap[fieldName] = fieldDef
 	}
 	return resultFieldMap, nil
@@ -710,6 +716,10 @@ type Field struct {
 	// Metadata holds values for the application; it is not exposed in
 	// introspection.
 	Metadata Metadata `json:"-"`
+
+	// check, set by TypedField, validates the Go types of the field against
+	// its arguments when the field is defined.
+	check func(parent Named, name string, args []*Argument) error
 }
 
 type FieldConfigArgument map[string]*ArgumentConfig
@@ -1054,10 +1064,9 @@ type Enum struct {
 	PrivateName        string `json:"name"`
 	PrivateDescription string `json:"description"`
 
-	enumConfig   EnumConfig
-	values       []*EnumValueDefinition
-	valuesLookup map[interface{}]*EnumValueDefinition
-	nameLookup   map[string]*EnumValueDefinition
+	enumConfig EnumConfig
+	values     []*EnumValueDefinition
+	lookups    *enumLookups
 
 	err error
 }
@@ -1091,7 +1100,7 @@ type EnumValueDefinition struct {
 }
 
 func NewEnum(config EnumConfig) *Enum {
-	gt := &Enum{}
+	gt := &Enum{lookups: &enumLookups{}}
 	gt.enumConfig = config
 
 	if gt.err = assertValidName(config.Name); gt.err != nil {
@@ -1199,28 +1208,47 @@ func (gt *Enum) String() string {
 func (gt *Enum) Error() error {
 	return gt.err
 }
+
+// enumLookups caches an enum's lookup maps, built on first use. Concurrent
+// first uses may each build a map; one of them is kept. A build that panics,
+// on a value that cannot be a map key, stores nothing, so the next use panics
+// again instead of finding an empty map. It is reached through a pointer so
+// that copying an Enum does not copy the atomic values.
+type enumLookups struct {
+	values atomic.Pointer[map[interface{}]*EnumValueDefinition]
+	names  atomic.Pointer[map[string]*EnumValueDefinition]
+}
+
 func (gt *Enum) getValueLookup() map[interface{}]*EnumValueDefinition {
-	if len(gt.valuesLookup) > 0 {
-		return gt.valuesLookup
+	if gt.lookups != nil {
+		if cached := gt.lookups.values.Load(); cached != nil {
+			return *cached
+		}
 	}
 	valuesLookup := map[interface{}]*EnumValueDefinition{}
 	for _, value := range gt.Values() {
 		valuesLookup[value.Value] = value
 	}
-	gt.valuesLookup = valuesLookup
-	return gt.valuesLookup
+	if gt.lookups != nil {
+		gt.lookups.values.Store(&valuesLookup)
+	}
+	return valuesLookup
 }
 
 func (gt *Enum) getNameLookup() map[string]*EnumValueDefinition {
-	if len(gt.nameLookup) > 0 {
-		return gt.nameLookup
+	if gt.lookups != nil {
+		if cached := gt.lookups.names.Load(); cached != nil {
+			return *cached
+		}
 	}
 	nameLookup := map[string]*EnumValueDefinition{}
 	for _, value := range gt.Values() {
 		nameLookup[value.Name] = value
 	}
-	gt.nameLookup = nameLookup
-	return gt.nameLookup
+	if gt.lookups != nil {
+		gt.lookups.names.Store(&nameLookup)
+	}
+	return nameLookup
 }
 
 // InputObject Type Definition

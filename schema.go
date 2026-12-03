@@ -147,7 +147,7 @@ func NewSchema(config SchemaConfig) (Schema, error) {
 		if ttype.Error() != nil {
 			return schema, ttype.Error()
 		}
-		if typeMap, err = typeMapReducer(&schema, typeMap, ttype); err != nil {
+		if typeMap, err = typeMapReducer(&schema, typeMap, ttype, nil); err != nil {
 			return schema, err
 		}
 	}
@@ -284,13 +284,25 @@ func (gq *Schema) AppendType(objectType Type) error {
 	if objectType.Error() != nil {
 		return objectType.Error()
 	}
-	var err error
-	gq.typeMap, err = typeMapReducer(gq, gq.typeMap, objectType)
-	if err != nil {
-		return err
+	if gq.typeMap == nil {
+		gq.typeMap = TypeMap{}
 	}
-	//Now Add interface implementation..
-	return gq.AddImplementation()
+	// The types added to the type map are taken out again when the type is
+	// rejected, so that the schema is left as it was.
+	var added []string
+	_, err := typeMapReducer(gq, gq.typeMap, objectType, &added)
+	if err == nil {
+		//Now Add interface implementation..
+		err = gq.AddImplementation()
+	}
+	if err != nil {
+		// By the name each type was added under, which a definition callback
+		// may have changed since.
+		for _, name := range added {
+			delete(gq.typeMap, name)
+		}
+	}
+	return err
 }
 
 func (gq *Schema) QueryType() *Object {
@@ -410,7 +422,10 @@ func (gq *Schema) AddExtensions(e ...Extension) {
 }
 
 // map-reduce
-func typeMapReducer(schema *Schema, typeMap TypeMap, objectType Type) (TypeMap, error) {
+//
+// The names it adds to typeMap are also appended to added, when not nil, so
+// that the caller can take them out again.
+func typeMapReducer(schema *Schema, typeMap TypeMap, objectType Type, added *[]string) (TypeMap, error) {
 	var err error
 	if objectType == nil || objectType.Name() == "" {
 		return typeMap, nil
@@ -420,11 +435,11 @@ func typeMapReducer(schema *Schema, typeMap TypeMap, objectType Type) (TypeMap, 
 	switch objectType := objectType.(type) {
 	case *List:
 		if objectType.OfType != nil {
-			return typeMapReducer(schema, typeMap, objectType.OfType)
+			return typeMapReducer(schema, typeMap, objectType.OfType, added)
 		}
 	case *NonNull:
 		if objectType.OfType != nil {
-			return typeMapReducer(schema, typeMap, objectType.OfType)
+			return typeMapReducer(schema, typeMap, objectType.OfType, added)
 		}
 	case *Object:
 		if objectType.err != nil {
@@ -439,6 +454,9 @@ func typeMapReducer(schema *Schema, typeMap TypeMap, objectType Type) (TypeMap, 
 		return typeMap, err
 	}
 	typeMap[objectType.Name()] = objectType
+	if added != nil {
+		*added = append(*added, objectType.Name())
+	}
 
 	// second:
 	switch objectType := objectType.(type) {
@@ -451,7 +469,7 @@ func typeMapReducer(schema *Schema, typeMap TypeMap, objectType Type) (TypeMap, 
 			if innerObjectType.err != nil {
 				return typeMap, innerObjectType.err
 			}
-			if typeMap, err = typeMapReducer(schema, typeMap, innerObjectType); err != nil {
+			if typeMap, err = typeMapReducer(schema, typeMap, innerObjectType, added); err != nil {
 				return typeMap, err
 			}
 		}
@@ -464,7 +482,7 @@ func typeMapReducer(schema *Schema, typeMap TypeMap, objectType Type) (TypeMap, 
 			if innerObjectType.err != nil {
 				return typeMap, innerObjectType.err
 			}
-			if typeMap, err = typeMapReducer(schema, typeMap, innerObjectType); err != nil {
+			if typeMap, err = typeMapReducer(schema, typeMap, innerObjectType, added); err != nil {
 				return typeMap, err
 			}
 		}
@@ -478,12 +496,12 @@ func typeMapReducer(schema *Schema, typeMap TypeMap, objectType Type) (TypeMap, 
 		}
 		for _, field := range fieldMap {
 			for _, arg := range field.Args {
-				typeMap, err = typeMapReducer(schema, typeMap, arg.Type)
+				typeMap, err = typeMapReducer(schema, typeMap, arg.Type, added)
 				if err != nil {
 					return typeMap, err
 				}
 			}
-			typeMap, err = typeMapReducer(schema, typeMap, field.Type)
+			typeMap, err = typeMapReducer(schema, typeMap, field.Type, added)
 			if err != nil {
 				return typeMap, err
 			}
@@ -495,12 +513,12 @@ func typeMapReducer(schema *Schema, typeMap TypeMap, objectType Type) (TypeMap, 
 		}
 		for _, field := range fieldMap {
 			for _, arg := range field.Args {
-				typeMap, err = typeMapReducer(schema, typeMap, arg.Type)
+				typeMap, err = typeMapReducer(schema, typeMap, arg.Type, added)
 				if err != nil {
 					return typeMap, err
 				}
 			}
-			typeMap, err = typeMapReducer(schema, typeMap, field.Type)
+			typeMap, err = typeMapReducer(schema, typeMap, field.Type, added)
 			if err != nil {
 				return typeMap, err
 			}
@@ -511,7 +529,7 @@ func typeMapReducer(schema *Schema, typeMap TypeMap, objectType Type) (TypeMap, 
 			return typeMap, objectType.err
 		}
 		for _, field := range fieldMap {
-			typeMap, err = typeMapReducer(schema, typeMap, field.Type)
+			typeMap, err = typeMapReducer(schema, typeMap, field.Type, added)
 			if err != nil {
 				return typeMap, err
 			}

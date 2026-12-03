@@ -1,5 +1,6 @@
 ---
 title: Migrating from graphql-go
+description: "Move from graphql-go/graphql to gql-go/graphql by changing the module path: the steps, what stays the same, what is new and the fixes that change output."
 linkTitle: Migrating from graphql-go
 weight: 2
 ---
@@ -104,6 +105,7 @@ does that in the default mode, with nothing to log. See
 | `v0.11.0` | `SchemaConfig.Serialization`, an opt-in mode that reports or rejects values that cannot be serialized to the built-in scalars and enums. |
 | `v0.12.0` | The `null` literal, `ResolveParams.ArgumentState` to tell an explicit `null` from an omitted argument, and `SchemaConfig.Coercion`, an opt-in mode that reports or keeps explicit `null` values in `ResolveParams.Args`. |
 | `v0.13.0` | `Metadata` on every schema element, the equivalent of `extensions` in `graphql-js`: values the application attaches to types, fields and arguments, not exposed in introspection. |
+| `v0.14.0` | `TypedField`, `ArgsAs`, `SourceAs` and `Optional`: resolvers that receive the source and the arguments with their Go types instead of asserting them, with the arguments struct checked against the schema by `NewSchema`. `TypedEnum`: an enum whose values all have one Go type. |
 
 The [release notes](https://github.com/gql-go/graphql/releases) list every change
 and credit their authors.
@@ -151,6 +153,24 @@ option, because no valid result changes:
   value as invalid, with the panic's message. `Execute` on a document that was
   not validated fails the field whose literal argument panicked, or the whole
   request when the panic is in a variable's default value (`v0.14.0`).
+- `Execute` on a document that was not validated no longer panics on a
+  fragment whose type condition names a type the schema does not have, such as
+  `... on Unknown { id }`; the fragment is skipped (`v0.14.0`).
+- `ResolveParams.ArgumentState` finds a single value given where the schema
+  declares a list, such as `tags: "x"` for `[String]`, at index 0, where
+  `p.Args` holds it. Before, `p.ArgumentState("tags", 0)` and any path through
+  the index reported `ArgumentOmitted` (`v0.14.0`).
+- `ResolveParams.ArgumentState` reports a variable sent as a nil pointer, such
+  as `(*string)(nil)` in `VariableValues`, as `ArgumentNull`, which is how it
+  reaches `p.Args`. Before, it reported `ArgumentSet` (`v0.14.0`).
+- The first requests that use an enum concurrently no longer race on its
+  internal lookup tables, which the race detector reported for a schema shared
+  across goroutines (`v0.14.0`).
+- A `Schema.AppendType` that returns an error leaves the schema as it was.
+  Before, the rejected type, and the types it refers to, stayed in the schema:
+  `Schema.Type` and introspection returned them, a corrected type with the
+  same name was rejected as a duplicate, and appending the same type again
+  could return no error (`v0.14.0`).
 
 ## Security fixes that change behaviour
 
